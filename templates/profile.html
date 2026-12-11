@@ -1,0 +1,262 @@
+{% extends "layout.html" %}
+{% block title %}My Profile{% endblock %}
+
+{% block content %}
+<!-- Breadcrumb Navigation -->
+<nav class="flex mb-4" aria-label="Breadcrumb">
+  <ol class="inline-flex items-center space-x-1 md:space-x-3">
+    <li class="inline-flex items-center">
+      <a href="/dashboard" class="text-gray-700 hover:text-blue-700 inline-flex items-center">Dashboard</a>
+    </li>
+    <li>
+      <div class="flex items-center">
+        <svg class="w-5 h-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
+          <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"></path>
+        </svg>
+        <span class="text-gray-500 ml-1 md:ml-2 font-medium">My Profile</span>
+      </div>
+    </li>
+  </ol>
+</nav>
+
+<h1 class="text-2xl font-bold text-gray-800 mb-6">My Profile</h1>
+
+<div class="grid gap-6 md:grid-cols-2">
+  <!-- ------------------------------------------------------------------ -->
+  <!-- Profile details                                                    -->
+  <!-- ------------------------------------------------------------------ -->
+  <section class="bg-white p-6 rounded-lg shadow-md">
+    <h2 class="text-xl font-bold mb-4 text-gray-800">Profile details</h2>
+
+    <div id="profileError" class="hidden bg-red-100 border border-red-500 text-red-800 px-4 py-3 rounded-md mb-4" role="alert">
+      <span id="profileErrorMessage"></span>
+    </div>
+    <div id="profileSuccess" class="hidden bg-green-100 border border-green-500 text-green-800 px-4 py-3 rounded-md mb-4" role="status">
+      <span id="profileSuccessMessage"></span>
+    </div>
+
+    <form id="profileForm" class="space-y-4" novalidate>
+      <div>
+        <label for="profileUsername" class="block text-sm font-medium text-gray-700">Username</label>
+        <input type="text" id="profileUsername" name="username" required minlength="3" maxlength="50"
+               autocomplete="username"
+               class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+      </div>
+      <div>
+        <label for="profileEmail" class="block text-sm font-medium text-gray-700">Email</label>
+        <input type="email" id="profileEmail" name="email" required autocomplete="email"
+               class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+      </div>
+      <div class="grid grid-cols-2 gap-4">
+        <div>
+          <label for="profileFirstName" class="block text-sm font-medium text-gray-700">First name</label>
+          <input type="text" id="profileFirstName" name="first_name" required maxlength="50"
+                 autocomplete="given-name"
+                 class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+        </div>
+        <div>
+          <label for="profileLastName" class="block text-sm font-medium text-gray-700">Last name</label>
+          <input type="text" id="profileLastName" name="last_name" required maxlength="50"
+                 autocomplete="family-name"
+                 class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+        </div>
+      </div>
+      <p class="text-xs text-gray-500">Member since <span id="profileCreatedAt">…</span></p>
+      <button type="submit" id="saveProfileBtn"
+              class="w-full py-2 px-4 rounded-md shadow-sm text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50">
+        Save Profile
+      </button>
+    </form>
+  </section>
+
+  <!-- ------------------------------------------------------------------ -->
+  <!-- Change password                                                    -->
+  <!-- ------------------------------------------------------------------ -->
+  <section class="bg-white p-6 rounded-lg shadow-md">
+    <h2 class="text-xl font-bold mb-4 text-gray-800">Change password</h2>
+
+    <div id="passwordError" class="hidden bg-red-100 border border-red-500 text-red-800 px-4 py-3 rounded-md mb-4" role="alert">
+      <span id="passwordErrorMessage"></span>
+    </div>
+    <div id="passwordSuccess" class="hidden bg-green-100 border border-green-500 text-green-800 px-4 py-3 rounded-md mb-4" role="status">
+      <span id="passwordSuccessMessage"></span>
+    </div>
+
+    <form id="passwordForm" class="space-y-4" novalidate>
+      <div>
+        <label for="currentPassword" class="block text-sm font-medium text-gray-700">Current password</label>
+        <input type="password" id="currentPassword" name="current_password" required autocomplete="current-password"
+               class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+      </div>
+      <div>
+        <label for="newPassword" class="block text-sm font-medium text-gray-700">New password</label>
+        <input type="password" id="newPassword" name="new_password" required minlength="8" maxlength="128"
+               autocomplete="new-password"
+               class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+        <p class="mt-1 text-xs text-gray-500">
+          At least 8 characters, with an uppercase letter, a lowercase letter, a number and a special character.
+        </p>
+      </div>
+      <div>
+        <label for="confirmNewPassword" class="block text-sm font-medium text-gray-700">Confirm new password</label>
+        <input type="password" id="confirmNewPassword" name="confirm_new_password" required maxlength="128"
+               autocomplete="new-password"
+               class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 sm:text-sm">
+      </div>
+      <p class="text-xs text-gray-500">After changing your password you will be signed out and asked to log in again.</p>
+      <button type="submit" id="changePasswordBtn"
+              class="w-full py-2 px-4 rounded-md shadow-sm text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50">
+        Change Password
+      </button>
+    </form>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/profile.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const token = localStorage.getItem('access_token');
+  if (!token) {
+    window.location.href = '/login';
+    return;
+  }
+  const authHeaders = {
+    'Authorization': `Bearer ${token}`,
+    'Content-Type': 'application/json',
+  };
+
+  // The forms use `novalidate`, so all messages come from ProfileValidation and
+  // appear in the same place, whatever the browser.
+  const profileForm = document.getElementById('profileForm');
+  const passwordForm = document.getElementById('passwordForm');
+  let original = null;  // the profile as last loaded/saved
+
+  function show(prefix, kind, message) {
+    const other = kind === 'Error' ? 'Success' : 'Error';
+    document.getElementById(`${prefix}${kind}Message`).textContent = message;
+    document.getElementById(`${prefix}${kind}`).classList.remove('hidden');
+    document.getElementById(`${prefix}${other}`).classList.add('hidden');
+  }
+  function clearAlerts(prefix) {
+    document.getElementById(`${prefix}Error`).classList.add('hidden');
+    document.getElementById(`${prefix}Success`).classList.add('hidden');
+  }
+  function sessionExpired() {
+    localStorage.clear();
+    window.location.href = '/login';
+  }
+  async function readError(response, fallback) {
+    let body = null;
+    try { body = await response.json(); } catch (_) { /* not JSON */ }
+    return CalcValidation.apiErrorMessage(body, fallback);
+  }
+
+  function fillProfile(user) {
+    original = {
+      username: user.username,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+    };
+    profileForm.username.value = user.username;
+    profileForm.email.value = user.email;
+    profileForm.first_name.value = user.first_name;
+    profileForm.last_name.value = user.last_name;
+    document.getElementById('profileCreatedAt').textContent =
+      new Date(user.created_at).toLocaleDateString();
+
+    // Keep the header greeting in step with the (possibly new) username.
+    localStorage.setItem('username', user.username);
+    const welcome = document.getElementById('layoutUserWelcome');
+    if (welcome) welcome.textContent = `Welcome, ${user.username}!`;
+  }
+
+  // ---- Load ---------------------------------------------------------------
+  async function loadProfile() {
+    try {
+      const response = await fetch('/users/me', { headers: authHeaders });
+      if (response.status === 401) return sessionExpired();
+      if (!response.ok) throw new Error(await readError(response, 'Could not load your profile.'));
+      fillProfile(await response.json());
+    } catch (err) {
+      show('profile', 'Error', err.message || 'Could not load your profile.');
+    }
+  }
+
+  // ---- Save profile -------------------------------------------------------
+  profileForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlerts('profile');
+
+    const result = ProfileValidation.validateProfile({
+      username: profileForm.username.value,
+      email: profileForm.email.value,
+      first_name: profileForm.first_name.value,
+      last_name: profileForm.last_name.value,
+    }, original);
+    if (result.error) return show('profile', 'Error', result.error);
+
+    const button = document.getElementById('saveProfileBtn');
+    button.disabled = true;
+    try {
+      const response = await fetch('/users/me', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify(result.changes),
+      });
+      if (response.status === 401) return sessionExpired();
+      if (!response.ok) throw new Error(await readError(response, 'Could not update your profile.'));
+      fillProfile(await response.json());
+      show('profile', 'Success', 'Profile updated successfully.');
+    } catch (err) {
+      show('profile', 'Error', err.message || 'Could not update your profile.');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  // ---- Change password ----------------------------------------------------
+  passwordForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAlerts('password');
+
+    const current = passwordForm.current_password.value;
+    const next = passwordForm.new_password.value;
+    const confirm = passwordForm.confirm_new_password.value;
+    const result = ProfileValidation.validatePasswordChange(current, next, confirm);
+    if (result.error) return show('password', 'Error', result.error);
+
+    const button = document.getElementById('changePasswordBtn');
+    button.disabled = true;
+    try {
+      const response = await fetch('/users/me/password', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          current_password: current,
+          new_password: next,
+          confirm_new_password: confirm,
+        }),
+      });
+      if (response.status === 401) return sessionExpired();
+      if (!response.ok) throw new Error(await readError(response, 'Could not change your password.'));
+
+      passwordForm.reset();
+      show('password', 'Success', 'Password changed. Please log in again with your new password.');
+      // Sign out so the next session starts with the new password. Keep the
+      // login page's "remember me" settings.
+      ['access_token', 'refresh_token', 'token_expires', 'user_id', 'username']
+        .forEach(key => localStorage.removeItem(key));
+      setTimeout(() => { window.location.href = '/login'; }, 1500);
+    } catch (err) {
+      show('password', 'Error', err.message || 'Could not change your password.');
+      button.disabled = false;
+    }
+  });
+
+  loadProfile();
+});
+</script>
+{% endblock %}

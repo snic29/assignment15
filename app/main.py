@@ -27,6 +27,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles  # For serving static files (CSS, JS)
 from fastapi.templating import Jinja2Templates  # For HTML templates
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session  # SQLAlchemy database session
 
 import uvicorn  # ASGI server for running FastAPI apps
@@ -37,7 +38,14 @@ from app.models.calculation import Calculation  # Database model for calculation
 from app.models.user import User  # Database model for users
 from app.schemas.calculation import CalculationBase, CalculationRead, CalculationResponse, CalculationUpdate  # API request/response schemas
 from app.schemas.token import TokenResponse  # API token schema
-from app.schemas.user import UserCreate, UserResponse, UserLogin  # User schemas
+from app.schemas.user import (  # User schemas
+    MessageResponse,
+    PasswordUpdate,
+    UserCreate,
+    UserLogin,
+    UserResponse,
+    UserUpdate,
+)
 from app.database import Base, get_db, engine  # Database connection
 
 
@@ -126,6 +134,16 @@ def dashboard_page(request: Request):
     JavaScript in this page calls the API endpoints to fetch and display data.
     """
     return templates.TemplateResponse("dashboard.html", {"request": request})
+
+@app.get("/profile", response_class=HTMLResponse, tags=["web"])
+def profile_page(request: Request):
+    """
+    Profile page: edit username, email and name, and change the password.
+
+    Like the dashboard, the page itself is public; its JavaScript loads the
+    profile with the stored token and sends the user to /login without one.
+    """
+    return templates.TemplateResponse("profile.html", {"request": request})
 
 @app.get("/dashboard/view/{calc_id}", response_class=HTMLResponse, tags=["web"])
 def view_calculation_page(request: Request, calc_id: str):
@@ -272,10 +290,70 @@ def read_current_user(
     db: Session = Depends(get_db),
 ):
     """Return the profile of the user who owns the bearer token (requires login)."""
+    return _load_current_user(db, current_user)
+
+
+def _load_current_user(db: Session, current_user) -> User:
+    """The token only carries the user id: load the real row, or 404 if it is gone."""
     user = db.query(User).filter(User.id == current_user.id).first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
+
+
+@app.patch("/users/me", response_model=UserResponse, tags=["users"])
+def update_current_user(
+    user_update: UserUpdate,
+    current_user=Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Update the current user's profile (any of username, email, first_name, last_name).
+
+    Fields left out keep their current values. A username or email that belongs
+    to another user is rejected with 400.
+    """
+    user = _load_current_user(db, current_user)
+    try:
+        user.update_profile(db, **user_update.model_dump(exclude_none=True))
+        db.commit()
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    except IntegrityError:
+        # Another request claimed the same username/email between our check and commit.
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Username or email already exists",
+        )
+    db.refresh(user)
+    return user
+
+
+@app.post("/users/me/password", response_model=MessageResponse, tags=["users"])
+def change_current_user_password(
+    password_update: PasswordUpdate,
+    current_user=Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Change the current user's password.
+
+    Requires the current password. The new password must meet the registration
+    strength rules, match its confirmation and differ from the current one.
+    It is stored as a bcrypt hash.
+    """
+    user = _load_current_user(db, current_user)
+    try:
+        user.change_password(password_update.current_password, password_update.new_password)
+        db.commit()
+    except ValueError as e:
+        db.rollback()
+        # 400, not 401: the caller is authenticated, only the form value is wrong.
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+    return MessageResponse(message="Password updated successfully")
+
 
 # ------------------------------------------------------------------------------
 # Calculations Endpoints (BREAD)
