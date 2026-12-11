@@ -128,17 +128,17 @@ def test_unique_email_username(db_session):
 
 def test_short_password_registration(db_session):
     """Test that registration fails with a short password"""
-    # Prepare test data with a 5-character password
+    # Prepare test data with a 7-character password (minimum is 8)
     test_data = {
         "first_name": "Password",
         "last_name": "Test",
         "email": "short.pass@example.com",
         "username": "shortpass",
-        "password": "Shor1"  # 5 characters, should fail
+        "password": "Short1!"  # 7 characters, should fail
     }
     
     # Attempt registration with short password
-    with pytest.raises(ValueError, match="Password must be at least 6 characters long"):
+    with pytest.raises(ValueError, match="Password must be at least 8 characters long"):
         User.register(db_session, test_data)
 
 def test_invalid_token():
@@ -192,5 +192,18 @@ def test_missing_password_registration(db_session):
     }
     
     # Adjust the expected error message
-    with pytest.raises(ValueError, match="Password must be at least 6 characters long"):
+    with pytest.raises(ValueError, match="Password must be at least 8 characters long"):
         User.register(db_session, test_data)
+
+
+def test_register_accepts_exactly_minimum_length_password(db_session):
+    """An 8-character password is the shortest the model accepts."""
+    user = User.register(db_session, {
+        "first_name": "Min",
+        "last_name": "Length",
+        "email": "min.length@example.com",
+        "username": "minlength",
+        "password": "Exact8!a",
+    })
+    db_session.commit()
+    assert user.verify_password("Exact8!a")

@@ -26,6 +26,9 @@ from app.models.calculation import Calculation
 
 settings = get_settings()
 
+# Every password, however it is set (API, model, script), needs at least this many characters.
+MIN_PASSWORD_LENGTH = 8
+
 def utcnow():
     """
     Helper function to get current UTC datetime with timezone information.
@@ -176,8 +179,8 @@ class User(Base):
             ValueError: If password is invalid or username/email already exists
         """
         password = user_data.get("password")
-        if not password or len(password) < 6:
-            raise ValueError("Password must be at least 6 characters long")
+        if not password or len(password) < MIN_PASSWORD_LENGTH:
+            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long")
         
         # Check for duplicate email or username
         existing_user = db.query(cls).filter(
@@ -199,6 +202,66 @@ class User(Base):
         )
         db.add(user)
         return user
+
+    # Fields a user may change on their own profile. Anything else passed to
+    # update_profile (id, password, is_active, ...) is ignored.
+    PROFILE_FIELDS = ("username", "email", "first_name", "last_name")
+
+    def update_profile(self, db, **changes) -> "User":
+        """
+        Change this user's profile fields (username, email, first and last name).
+
+        Fields that are None or not in PROFILE_FIELDS are ignored. A new username
+        or email must not belong to another user. Changes are flushed but not
+        committed; the caller owns the transaction.
+
+        Raises:
+            ValueError: If the username or email is already taken by another user
+        """
+        changes = {
+            key: value
+            for key, value in changes.items()
+            if key in self.PROFILE_FIELDS and value is not None
+        }
+
+        cls = type(self)
+        new_username = changes.get("username")
+        if new_username is not None and new_username != self.username:
+            taken = db.query(cls).filter(cls.username == new_username, cls.id != self.id).first()
+            if taken:
+                raise ValueError("Username already taken")
+
+        new_email = changes.get("email")
+        if new_email is not None and new_email != self.email:
+            taken = db.query(cls).filter(cls.email == new_email, cls.id != self.id).first()
+            if taken:
+                raise ValueError("Email already registered")
+
+        if changes:
+            self.update(**changes)
+            db.flush()
+        return self
+
+    def change_password(self, current_password: str, new_password: str) -> "User":
+        """
+        Replace this user's password after checking the current one.
+
+        The new password is stored as a bcrypt hash, never as plain text.
+        The full strength rules are enforced by the PasswordUpdate schema before
+        this is called; the minimum length is checked here as well.
+
+        Raises:
+            ValueError: If current_password is wrong, new_password is the same
+                        as the current password, or new_password is too short
+        """
+        if not self.verify_password(current_password):
+            raise ValueError("Current password is incorrect")
+        if current_password == new_password:
+            raise ValueError("New password must be different from current password")
+        if len(new_password) < MIN_PASSWORD_LENGTH:
+            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long")
+        self.update(password=self.hash_password(new_password))
+        return self
 
     @classmethod
     def authenticate(cls, db, username_or_email: str, password: str):
