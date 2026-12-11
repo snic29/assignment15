@@ -5,6 +5,29 @@ from uuid import UUID
 from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, ConfigDict, model_validator
 
+PASSWORD_SPECIAL_CHARACTERS = "!@#$%^&*()_+-=[]{}|;:,.<>?"
+
+
+def validate_password_strength(password: str) -> str:
+    """
+    Check a plain-text password against the app's strength rules.
+
+    Shared by registration and password change so both enforce the same policy.
+    Returns the password unchanged, or raises ValueError naming the first rule broken.
+    """
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters long")
+    if not any(char.isupper() for char in password):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not any(char.islower() for char in password):
+        raise ValueError("Password must contain at least one lowercase letter")
+    if not any(char.isdigit() for char in password):
+        raise ValueError("Password must contain at least one digit")
+    if not any(char in PASSWORD_SPECIAL_CHARACTERS for char in password):
+        raise ValueError("Password must contain at least one special character")
+    return password
+
+
 class UserBase(BaseModel):
     """Base user schema with common fields"""
     first_name: str = Field(
@@ -55,19 +78,9 @@ class UserCreate(UserBase):
         return self
 
     @model_validator(mode='after')
-    def validate_password_strength(self) -> "UserCreate":
+    def check_password_strength(self) -> "UserCreate":
         """Validate password strength requirements"""
-        password = self.password
-        if len(password) < 8:
-            raise ValueError("Password must be at least 8 characters long")
-        if not any(char.isupper() for char in password):
-            raise ValueError("Password must contain at least one uppercase letter")
-        if not any(char.islower() for char in password):
-            raise ValueError("Password must contain at least one lowercase letter")
-        if not any(char.isdigit() for char in password):
-            raise ValueError("Password must contain at least one digit")
-        if not any(char in "!@#$%^&*()_+-=[]{}|;:,.<>?" for char in password):
-            raise ValueError("Password must contain at least one special character")
+        validate_password_strength(self.password)
         return self
 
     model_config = ConfigDict(
@@ -152,7 +165,22 @@ class UserUpdate(BaseModel):
         description="User's unique username"
     )
 
-    model_config = ConfigDict(from_attributes=True)
+    @model_validator(mode='after')
+    def require_at_least_one_field(self) -> "UserUpdate":
+        """Reject an empty update, or one that only sends nulls."""
+        if not self.model_dump(exclude_none=True):
+            raise ValueError("Provide at least one field to update")
+        return self
+
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_schema_extra={
+            "example": {
+                "username": "johndoe2",
+                "email": "john.doe2@example.com"
+            }
+        },
+    )
 
 class PasswordUpdate(BaseModel):
     """Schema for password updates"""
@@ -168,7 +196,7 @@ class PasswordUpdate(BaseModel):
         min_length=8,
         max_length=128,
         example="NewPass123!",
-        description="New password"
+        description="New password (same strength rules as registration)"
     )
     confirm_new_password: str = Field(
         ...,
@@ -180,11 +208,13 @@ class PasswordUpdate(BaseModel):
 
     @model_validator(mode='after')
     def verify_passwords(self) -> "PasswordUpdate":
-        """Verify that new password and confirmation match"""
+        """Verify that the new password matches its confirmation, differs from the
+        current one and meets the strength rules."""
         if self.new_password != self.confirm_new_password:
             raise ValueError("New password and confirmation do not match")
         if self.current_password == self.new_password:
             raise ValueError("New password must be different from current password")
+        validate_password_strength(self.new_password)
         return self
 
     model_config = ConfigDict(
@@ -196,3 +226,7 @@ class PasswordUpdate(BaseModel):
             }
         }
     )
+
+class MessageResponse(BaseModel):
+    """A plain confirmation message, e.g. after a password change."""
+    message: str = Field(example="Password updated successfully")
