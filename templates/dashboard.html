@@ -92,6 +92,46 @@
   </form>
 </div>
 
+<!-- Usage Stats Card -->
+<section
+  id="statsSection"
+  aria-labelledby="statsHeading"
+  class="bg-white shadow-lg rounded-lg p-6 mb-8 border border-gray-100"
+>
+  <h2 id="statsHeading" class="text-xl font-bold mb-4 text-gray-800 flex items-center">
+    <svg class="w-5 h-5 mr-2 text-blue-700" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+    </svg>
+    Your Stats
+  </h2>
+
+  <p id="statsError" class="hidden text-sm text-red-700 mb-4" role="alert"></p>
+
+  <!-- KPI row: one stat tile per headline number -->
+  <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+    <div class="rounded-lg border border-gray-200 p-4">
+      <dt class="text-sm text-gray-500">Total calculations</dt>
+      <dd id="statTotal" class="mt-1 text-2xl font-semibold text-gray-900">–</dd>
+    </div>
+    <div class="rounded-lg border border-gray-200 p-4">
+      <dt class="text-sm text-gray-500">Average operands</dt>
+      <dd id="statAvgOperands" class="mt-1 text-2xl font-semibold text-gray-900">–</dd>
+    </div>
+    <div class="rounded-lg border border-gray-200 p-4">
+      <dt class="text-sm text-gray-500">Most used operation</dt>
+      <dd id="statMostUsed" class="mt-1 text-2xl font-semibold text-gray-900 capitalize">–</dd>
+    </div>
+  </dl>
+
+  <!-- Calculations per operation: ranked horizontal bars, one hue -->
+  <h3 class="text-sm font-semibold text-gray-700 mb-3">Calculations by operation</h3>
+  <ul id="statsByType" class="space-y-2" aria-label="Calculations by operation"></ul>
+  <p id="statsEmpty" class="hidden text-sm text-gray-500">
+    No calculations yet. Add one above to see your stats.
+  </p>
+  <p id="statsDates" class="hidden text-xs text-gray-500 mt-4"></p>
+</section>
+
 <!-- Calculations History Card -->
 <div 
   class="bg-white shadow-lg rounded-lg p-6 transition-all duration-300
@@ -229,7 +269,79 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Load the calculations from the API
+  // ---- Usage stats ---------------------------------------------------------
+  const EMPTY_VALUE = '–';
+  function formatNumber(value, maxDecimals = 2) {
+    if (value === null || value === undefined) return EMPTY_VALUE;
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: maxDecimals }).format(value);
+  }
+
+  function renderStats(stats) {
+    document.getElementById('statsError').classList.add('hidden');
+    document.getElementById('statTotal').textContent = formatNumber(stats.total_calculations, 0);
+    document.getElementById('statAvgOperands').textContent = formatNumber(stats.average_operands);
+    document.getElementById('statMostUsed').textContent = stats.most_used_type || EMPTY_VALUE;
+
+    const list = document.getElementById('statsByType');
+    const empty = document.getElementById('statsEmpty');
+    const dates = document.getElementById('statsDates');
+    list.innerHTML = '';
+    if (stats.total_calculations === 0) {
+      empty.classList.remove('hidden');
+      dates.classList.add('hidden');
+      return;
+    }
+    empty.classList.add('hidden');
+
+    // Largest first; equal counts keep the server's (enum) order, as sort is stable.
+    const entries = Object.entries(stats.by_type).sort((a, b) => b[1] - a[1]);
+    const max = entries[0][1];
+    for (const [type, count] of entries) {
+      const share = Math.round((count / stats.total_calculations) * 100);
+      const li = document.createElement('li');
+      li.className = 'stats-type-row flex items-center gap-3 text-sm';
+      li.dataset.type = type;
+      li.title = `${type}: ${count} calculation${count === 1 ? '' : 's'} (${share}%)`;
+      li.innerHTML = `
+        <span class="w-32 shrink-0 text-gray-700 capitalize"></span>
+        <span class="flex-1 h-3 flex items-center" aria-hidden="true">
+          <span class="stats-bar block h-3 bg-blue-700 rounded-r"></span>
+        </span>
+        <span class="stats-count w-10 shrink-0 text-right font-medium text-gray-900"></span>
+      `;
+      li.children[0].textContent = type;
+      // 12px bar, 4px rounded data end, square at the baseline; zero draws no bar.
+      li.querySelector('.stats-bar').style.width = `${(count / max) * 100}%`;
+      li.querySelector('.stats-count').textContent = count;
+      list.appendChild(li);
+    }
+
+    const fmt = (iso) => new Date(iso).toLocaleDateString(undefined,
+      { year: 'numeric', month: 'short', day: 'numeric' });
+    dates.textContent =
+      `First calculation ${fmt(stats.first_calculation_at)} · latest ${fmt(stats.last_calculation_at)}`;
+    dates.classList.remove('hidden');
+  }
+
+  async function loadStats() {
+    try {
+      const response = await fetch('/calculations/stats', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      // A 401 is handled by loadCalculations, which runs alongside this.
+      if (response.status === 401) return;
+      if (!response.ok) throw new Error();
+      renderStats(await response.json());
+    } catch (_) {
+      const error = document.getElementById('statsError');
+      error.textContent = 'Could not load your stats.';
+      error.classList.remove('hidden');
+    }
+  }
+
   async function loadCalculations() {
+    // Every refresh of the history (first load, add, delete) refreshes the stats too.
+    loadStats();
     try {
       const tableBody = document.getElementById('calculationsTable');
       // Show loading indicator
