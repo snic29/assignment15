@@ -36,7 +36,14 @@ import uvicorn  # ASGI server for running FastAPI apps
 from app.auth.dependencies import get_current_active_user  # Authentication dependency
 from app.models.calculation import Calculation  # Database model for calculations
 from app.models.user import User  # Database model for users
-from app.schemas.calculation import CalculationBase, CalculationRead, CalculationResponse, CalculationUpdate  # API request/response schemas
+from app.schemas.calculation import (  # API request/response schemas
+    CalculationBase,
+    CalculationRead,
+    CalculationResponse,
+    CalculationStats,
+    CalculationUpdate,
+)
+from app.stats import summarize_calculations  # usage report
 from app.schemas.token import TokenResponse  # API token schema
 from app.schemas.user import (  # User schemas
     MessageResponse,
@@ -408,6 +415,29 @@ def list_calculations(
         .order_by(Calculation.created_at.desc())
         .all()
     )
+
+
+# Usage report / stats
+# Declared before /calculations/{calc_id}: routes match in order, and "stats"
+# would otherwise be taken as a calculation id (and rejected as malformed).
+@app.get("/calculations/stats", response_model=CalculationStats, tags=["calculations"])
+def calculation_stats(
+    current_user = Depends(get_current_active_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Summarize the current user's calculations: totals, average number of inputs,
+    most used type, count per type, and first/last dates.
+
+    Computed from the stored calculations on every request, so it always
+    reflects the latest adds, edits and deletes.
+    """
+    rows = (
+        db.query(Calculation.type, Calculation.inputs, Calculation.created_at)
+        .filter(Calculation.user_id == current_user.id)
+        .all()
+    )
+    return summarize_calculations(rows)
 
 
 # Read / Retrieve a Specific Calculation by ID

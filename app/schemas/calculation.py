@@ -14,7 +14,7 @@ clear error messages when validation fails.
 
 from enum import Enum
 from pydantic import BaseModel, Field, ConfigDict, model_validator, field_validator
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 from datetime import datetime
 
@@ -306,3 +306,38 @@ class CalculationResponse(CalculationBase):
 
 # Alias so the "read" schema can be referred to by its BREAD name.
 CalculationRead = CalculationResponse
+
+
+class CalculationStats(BaseModel):
+    """
+    Usage summary of the current user's calculations (GET /calculations/stats).
+
+    Averages and dates are null when the user has no calculations yet.
+    """
+    total_calculations: int = Field(..., description="Number of calculations", example=12)
+    total_operands: int = Field(
+        ..., description="Number of input values across all calculations", example=31
+    )
+    average_operands: Optional[float] = Field(
+        None, description="Average number of inputs per calculation", example=2.58
+    )
+    most_used_type: Optional[str] = Field(
+        None,
+        description=(
+            "Most frequent calculation type. Equal counts go to the type used most "
+            "recently, then to the type listed first"
+        ),
+        example="addition",
+    )
+    by_type: Dict[str, int] = Field(
+        ...,
+        description="Number of calculations per type; every type is listed, 0 if unused",
+        example={"addition": 5, "subtraction": 1, "multiplication": 3,
+                 "division": 1, "exponentiation": 2, "modulus": 0},
+    )
+    first_calculation_at: Optional[datetime] = Field(
+        None, description="When the oldest calculation was created"
+    )
+    last_calculation_at: Optional[datetime] = Field(
+        None, description="When the newest calculation was created"
+    )
