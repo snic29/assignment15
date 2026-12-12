@@ -55,6 +55,8 @@
           <option value="subtraction">Subtraction</option>
           <option value="multiplication">Multiplication</option>
           <option value="division">Division</option>
+          <option value="exponentiation">Exponentiation</option>
+          <option value="modulus">Modulus</option>
         </select>
       </div>
       <!-- Inputs -->
@@ -70,6 +72,7 @@
           class="block w-full rounded-md border-gray-300 shadow-sm 
                  focus:border-blue-500 focus:ring-blue-500 py-2"
         />
+        <p id="calcInputsHint" class="text-sm text-gray-500 mt-1">At least two numbers.</p>
       </div>
     </div>
     <div class="pt-2">
@@ -398,6 +401,22 @@ document.addEventListener('DOMContentLoaded', function() {
       document.getElementById('retryButton')?.addEventListener('click', loadCalculations);
     }
   }
+
+  // Tell the user how many numbers the chosen operation takes.
+  const INPUT_HINTS = {
+    exponentiation: { hint: 'Exactly two numbers: a base and an exponent.', placeholder: 'e.g. 2, 10' },
+    modulus: { hint: 'At least two numbers; each step keeps the remainder.', placeholder: 'e.g. 17, 5' },
+  };
+  const DEFAULT_HINT = { hint: 'At least two numbers.', placeholder: 'e.g. 5, 10, 15' };
+  function updateInputHint() {
+    const { hint, placeholder } = INPUT_HINTS[document.getElementById('calcType').value] || DEFAULT_HINT;
+    document.getElementById('calcInputsHint').textContent = hint;
+    document.getElementById('calcInputs').placeholder = placeholder;
+  }
+  document.getElementById('calcType').addEventListener('change', updateInputHint);
+  // form.reset() puts the select back without firing "change".
+  document.getElementById('calculationForm').addEventListener('reset', () => setTimeout(updateInputHint));
+  updateInputHint();
 
   // Handle form submission for new calculation
   document.getElementById('calculationForm').addEventListener('submit', async (e) => {

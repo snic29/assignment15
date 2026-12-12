@@ -246,7 +246,7 @@ def test_add_rejects_invalid_operation_type(page: Page, base_url: str, user: dic
     _sign_in(page, base_url, user)
     page.goto(f"{base_url}/dashboard")
     # Tamper with the <select> the way a user could with dev tools.
-    page.eval_on_selector("#calcType", "el => { el.options[0].value = 'modulus'; el.selectedIndex = 0; }")
+    page.eval_on_selector("#calcType", "el => { el.options[0].value = 'square_root'; el.selectedIndex = 0; }")
     page.fill("#calcInputs", "1, 2")
     page.click('#calculationForm button[type="submit"]')
 

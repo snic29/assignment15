@@ -294,6 +294,21 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         result = inputs.reduce((a, b, i) => i === 0 ? a : a / b, inputs[0]);
         break;
+      case 'exponentiation': {
+        const { value, error } = CalcValidation.power(inputs[0], inputs[1]);
+        if (error) return error;
+        result = value;
+        break;
+      }
+      case 'modulus': {
+        result = inputs[0];
+        for (const divisor of inputs.slice(1)) {
+          const { value, error } = CalcValidation.modulo(result, divisor);
+          if (error) return error;
+          result = value;
+        }
+        break;
+      }
       default:
         return 'Unknown operation';
     }
@@ -311,24 +326,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const type = calcTypeInput.value;
     const { values: inputs, error } = CalcValidation.validateCalculation(type, calcInputsInput.value);
     
-    // Create appropriate operator symbol
-    let operator;
-    switch (type) {
-      case 'addition':
-        operator = '+';
-        break;
-      case 'subtraction':
-        operator = '-';
-        break;
-      case 'multiplication':
-        operator = '×';
-        break;
-      case 'division':
-        operator = '÷';
-        break;
-      default:
-        operator = '?';
-    }
+    // Operator symbol shown between the inputs
+    const operator = CalcValidation.OPERATOR_SYMBOLS[type] || '?';
     
     // Update preview section
     if (error) {
@@ -396,6 +395,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       
       // Populate form fields
       calcTypeInput.value = calc.type;
+      if (calc.type === 'exponentiation') {
+        document.getElementById('inputHelp').textContent =
+          'Enter exactly two numbers: a base and an exponent.';
+      }
       calcInputsInput.value = calc.inputs.join(', ');
       
       // Update the preview

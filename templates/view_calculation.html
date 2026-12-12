@@ -197,23 +197,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function createCalculationVisual(type, inputs, result) {
     const visualDiv = document.getElementById('calculationVisual');
     
-    let operator;
-    switch (type) {
-      case 'addition':
-        operator = '+';
-        break;
-      case 'subtraction':
-        operator = '-';
-        break;
-      case 'multiplication':
-        operator = '×';
-        break;
-      case 'division':
-        operator = '÷';
-        break;
-      default:
-        operator = '?';
-    }
+    const operator = CalcValidation.OPERATOR_SYMBOLS[type] || '?';
     
     const html = `
       <div class="text-center">
