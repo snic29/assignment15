@@ -110,7 +110,7 @@ def test_calculation_update_type_defaults_to_none():
     assert CalculationUpdate(inputs=[1, 2]).type is None
 
 
-@pytest.mark.parametrize("bad_type", ["modulus", 5, ""])
+@pytest.mark.parametrize("bad_type", ["square_root", 5, ""])
 def test_calculation_update_invalid_type(bad_type):
     with pytest.raises(ValidationError, match="Type must be one of"):
         CalculationUpdate(type=bad_type)

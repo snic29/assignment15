@@ -118,3 +118,69 @@ def divide(a: Number, b: Number) -> float:
     # Perform division of a by b and return the result as a float
     result = a / b
     return result
+
+# Exponentiation takes exactly [base, exponent]; shared by the model and the schema.
+EXPONENTIATION_INPUTS_ERROR = "Exponentiation takes exactly two numbers: a base and an exponent."
+
+def power(base: Number, exponent: Number) -> float:
+    """
+    Raise base to the power of exponent and return the result as a float.
+
+    Parameters:
+    - base (int or float): The number to raise.
+    - exponent (int or float): The power to raise it to.
+
+    Returns:
+    - float: base ** exponent.
+
+    Raises:
+    - ValueError: If base is zero and exponent is negative (that divides by zero),
+      if base is negative and exponent is not a whole number (the result would be
+      a complex number), or if the result is too large for a float.
+
+    Example:
+    >>> power(2, 10)
+    1024.0
+    >>> power(9, 0.5)
+    3.0
+    >>> power(2, -1)
+    0.5
+    """
+    if base == 0 and exponent < 0:
+        raise ValueError("Cannot raise zero to a negative power.")
+    if base < 0 and not float(exponent).is_integer():
+        raise ValueError("Cannot raise a negative number to a fractional power.")
+    try:
+        return float(base) ** float(exponent)
+    except OverflowError:
+        raise ValueError("Result is too large.")
+
+def modulo(a: Number, b: Number) -> Number:
+    """
+    Return the remainder of a divided by b.
+
+    Uses Python's % (floored modulus): a non-zero result has the sign of b,
+    so modulo(-7, 3) is 2 and modulo(7, -3) is -2. The browser uses the same
+    rule (static/js/script.js) so its preview matches the stored result.
+
+    Parameters:
+    - a (int or float): The dividend.
+    - b (int or float): The divisor.
+
+    Returns:
+    - int or float: a % b.
+
+    Raises:
+    - ValueError: If b is zero.
+
+    Example:
+    >>> modulo(10, 3)
+    1
+    >>> modulo(7.5, 2)
+    1.5
+    >>> modulo(-7, 3)
+    2
+    """
+    if b == 0:
+        raise ValueError("Cannot take the modulus by zero.")
+    return a % b

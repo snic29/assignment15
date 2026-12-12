@@ -398,7 +398,7 @@ def test_calculation_endpoints_require_auth(base_url, method, path, body, header
 
 
 @pytest.mark.parametrize("payload", [
-    {"type": "modulus", "inputs": [1, 2]},          # unsupported operation
+    {"type": "square_root", "inputs": [1, 2]},          # unsupported operation
     {"type": "addition", "inputs": [1]},            # too few inputs
     {"type": "addition", "inputs": ["a", "b"]},     # non-numeric inputs
     {"type": "addition", "inputs": "1,2"},          # inputs not a list
@@ -439,7 +439,7 @@ def test_put_replaces_type_and_inputs(base_url, auth_headers, created_calc):
     {"inputs": [1, 2]},                 # missing type
     {"type": "addition"},               # missing inputs
     {},                                 # missing both
-    {"type": "modulus", "inputs": [1, 2]},
+    {"type": "square_root", "inputs": [1, 2]},
     {"type": "addition", "inputs": [5]},
     {"type": "addition", "inputs": ["x", 1]},
     {"type": "division", "inputs": [10, 0]},
@@ -480,7 +480,7 @@ def test_patch_empty_body_keeps_calculation(base_url, auth_headers, created_calc
 
 
 @pytest.mark.parametrize("body", [
-    {"type": "modulus"},
+    {"type": "square_root"},
     {"type": 5},
     {"inputs": [5]},
     {"inputs": ["x", 1]},

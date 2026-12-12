@@ -11,7 +11,7 @@ It demonstrates several advanced patterns:
 4. Single Responsibility Principle - Each calculation type does one thing
 
 These models are designed for a calculator application that supports
-basic mathematical operations: addition, subtraction, multiplication, and division.
+addition, subtraction, multiplication, division, exponentiation and modulus.
 """
 
 from datetime import datetime
@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, declared_attr
 from sqlalchemy.ext.declarative import declared_attr
 from app.database import Base
+from app.operations import EXPONENTIATION_INPUTS_ERROR, modulo, power
 
 class AbstractCalculation:
     """
@@ -178,6 +179,8 @@ class AbstractCalculation:
             'subtraction': Subtraction,
             'multiplication': Multiplication,
             'division': Division,
+            'exponentiation': Exponentiation,
+            'modulus': Modulus,
         }
         calculation_class = calculation_classes.get(calculation_type.lower())
         if not calculation_class:
@@ -353,4 +356,77 @@ class Division(Calculation):
             if value == 0:
                 raise ValueError("Cannot divide by zero.")
             result /= value
+        return result
+
+class Exponentiation(Calculation):
+    """
+    Exponentiation calculation subclass.
+
+    Takes exactly two numbers, a base and an exponent, and raises the base to
+    that power. Exactly two, because with more numbers the order is ambiguous:
+    2 ^ 3 ^ 2 is 512 read right to left (the math convention) but 64 read left
+    to right (how this app reads subtraction and division).
+    Examples:
+        [2, 10] -> 2 ^ 10 = 1024
+        [9, 0.5] -> 9 ^ 0.5 = 3
+        [2, -1] -> 2 ^ -1 = 0.5
+
+    Special case handling:
+        - Zero to a negative power, a negative base with a fractional exponent,
+          and results too large for a float raise a ValueError
+    """
+    __mapper_args__ = {"polymorphic_identity": "exponentiation"}
+
+    def get_result(self) -> float:
+        """
+        Raise the first input (the base) to the power of the second (the exponent).
+
+        Returns:
+            float: base ** exponent
+
+        Raises:
+            ValueError: If inputs are not a list of exactly two numbers, or if the
+                        power is undefined or too large (see app.operations.power)
+        """
+        if not isinstance(self.inputs, list):
+            raise ValueError("Inputs must be a list of numbers.")
+        if len(self.inputs) != 2:
+            raise ValueError(EXPONENTIATION_INPUTS_ERROR)
+        base, exponent = self.inputs
+        return power(base, exponent)
+
+class Modulus(Calculation):
+    """
+    Modulus calculation subclass.
+
+    Implements sequential modulus starting from the first number, read left to
+    right like division: each step keeps the remainder.
+    Examples:
+        [10, 3] -> 10 % 3 = 1
+        [100, 7, 3] -> (100 % 7) % 3 = 2 % 3 = 2
+        [-7, 3] -> 2 (the result takes the divisor's sign, as in Python)
+
+    Special case handling:
+        - A zero after the first number raises a ValueError
+    """
+    __mapper_args__ = {"polymorphic_identity": "modulus"}
+
+    def get_result(self) -> float:
+        """
+        Take the first value modulo each of the following values in turn.
+
+        Returns:
+            float: The remainder after the last step
+
+        Raises:
+            ValueError: If inputs are not a list, if fewer than 2 numbers provided,
+                        or if any divisor is zero
+        """
+        if not isinstance(self.inputs, list):
+            raise ValueError("Inputs must be a list of numbers.")
+        if len(self.inputs) < 2:
+            raise ValueError("Inputs must be a list with at least two numbers.")
+        result = self.inputs[0]
+        for value in self.inputs[1:]:
+            result = modulo(result, value)
         return result

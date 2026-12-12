@@ -18,6 +18,8 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
 
+from app.operations import EXPONENTIATION_INPUTS_ERROR, power
+
 class CalculationType(str, Enum):
     """
     Enumeration of valid calculation types.
@@ -36,6 +38,8 @@ class CalculationType(str, Enum):
     SUBTRACTION = "subtraction"
     MULTIPLICATION = "multiplication"
     DIVISION = "division"
+    EXPONENTIATION = "exponentiation"
+    MODULUS = "modulus"
 
 class CalculationBase(BaseModel):
     """
@@ -49,7 +53,10 @@ class CalculationBase(BaseModel):
     """
     type: CalculationType = Field(
         ...,  # The ... means this field is required
-        description="Type of calculation (addition, subtraction, multiplication, division)",
+        description=(
+            "Type of calculation (addition, subtraction, multiplication, division, "
+            "exponentiation, modulus). Exponentiation takes exactly two inputs: [base, exponent]."
+        ),
         example="addition"
     )
     inputs: List[float] = Field(
@@ -116,7 +123,9 @@ class CalculationBase(BaseModel):
         This validator runs after the model is created and performs
         business logic validation:
         1. Ensures there are at least 2 numbers for any calculation
-        2. For division, ensures that no divisor is zero
+        2. For division and modulus, ensures that no divisor is zero
+        3. For exponentiation, ensures exactly two inputs (base, exponent) whose
+           power is defined and fits in a float
         
         Returns:
             CalculationBase: The validated model
@@ -130,6 +139,13 @@ class CalculationBase(BaseModel):
             # Prevent division by zero (skip the first value as numerator)
             if any(x == 0 for x in self.inputs[1:]):
                 raise ValueError("Cannot divide by zero")
+        if self.type == CalculationType.MODULUS:
+            if any(x == 0 for x in self.inputs[1:]):
+                raise ValueError("Cannot take the modulus by zero.")
+        if self.type == CalculationType.EXPONENTIATION:
+            if len(self.inputs) != 2:
+                raise ValueError(EXPONENTIATION_INPUTS_ERROR)
+            power(*self.inputs)  # raises ValueError if the power is undefined or too large
         return self
 
     model_config = ConfigDict(
@@ -140,7 +156,9 @@ class CalculationBase(BaseModel):
         json_schema_extra={
             "examples": [
                 {"type": "addition", "inputs": [10.5, 3, 2]},
-                {"type": "division", "inputs": [100, 2]}
+                {"type": "division", "inputs": [100, 2]},
+                {"type": "exponentiation", "inputs": [2, 10]},
+                {"type": "modulus", "inputs": [10, 3]}
             ]
         }
     )
@@ -181,7 +199,7 @@ class CalculationUpdate(BaseModel):
     """
     type: Optional[CalculationType] = Field(
         None,
-        description="New calculation type (addition, subtraction, multiplication, division)",
+        description="New calculation type (addition, subtraction, multiplication, division, exponentiation, modulus)",
         example="multiplication"
     )
     inputs: Optional[List[float]] = Field(
@@ -208,8 +226,10 @@ class CalculationUpdate(BaseModel):
         It ensures that:
         - At least two numbers are provided for the calculation
         
-        Note: Division-by-zero validation is handled at the model level
-        when the result is calculated.
+        Note: Division-by-zero, modulus-by-zero and the exponentiation rules (exactly two
+        inputs, a defined power) are checked at the model level when the
+        result is recomputed, because they depend on both the new and the
+        stored values.
         
         Returns:
             CalculationUpdate: The validated model
