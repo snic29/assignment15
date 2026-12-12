@@ -1,6 +1,6 @@
 # IS601 Final Project
 
-This FastAPI application has user accounts (JWT authentication) and per-user calculations (addition, subtraction, multiplication, division) stored in PostgreSQL.
+This FastAPI application has user accounts (JWT authentication) and per-user calculations (addition, subtraction, multiplication, division, exponentiation, modulus) stored in PostgreSQL.
 
 **Docker Hub:** [stelni/calculator-app](https://hub.docker.com/r/stelni/calculator-app)
 
@@ -15,7 +15,10 @@ Interactive API docs are served at `http://localhost:8000/docs` once the app is 
 | `POST` | `/users/login` | – | Log in with username or email; returns access and refresh tokens |
 | `POST` | `/users/token` | – | Form login used by the Swagger **Authorize** button |
 | `GET` | `/users/me` | ✓ | Current user's profile |
+| `PATCH` | `/users/me` | ✓ | Update your profile (any of `username`, `email`, `first_name`, `last_name`) |
+| `POST` | `/users/me/password` | ✓ | Change your password |
 | `GET` | `/calculations` | ✓ | Browse your calculations (newest first) |
+| `GET` | `/calculations/stats` | ✓ | Usage report for your calculations |
 | `POST` | `/calculations` | ✓ | Add a calculation |
 | `GET` | `/calculations/{id}` | ✓ | Read one calculation |
 | `PUT` | `/calculations/{id}` | ✓ | Replace a calculation (`type` and `inputs` required) |
@@ -32,8 +35,6 @@ Authenticated endpoints expect an `Authorization: Bearer <access_token>` header.
 docker compose up -d --build
 ```
 
-This starts:
-
 | Service | URL | Notes |
 |---|---|---|
 | API | http://localhost:8000 | Docs at `/docs` |
@@ -48,11 +49,9 @@ The published image needs a PostgreSQL database. The simplest way is to reuse th
 
 ```bash
 docker pull stelni/calculator-app:latest
+docker compose up -d db pgadmin          # only the database (and pgAdmin)
+docker compose stop web                  # free port 8000 if the Compose API is running
 
-# Start only the database (and pgAdmin) from docker-compose.yml
-docker compose up -d db pgadmin
-
-# Run the published image on the same Docker network
 docker run --rm -p 8000:8000 \
   --network calculator-app-network \
   -e DATABASE_URL=postgresql://postgres:postgres@db:5432/fastapi_db \
@@ -61,13 +60,11 @@ docker run --rm -p 8000:8000 \
   stelni/calculator-app:latest
 ```
 
-The network name is `<folder-name>_app-network`. Check it with `docker network ls` if your folder isn't named `calculator-app`. Stop the Compose `web` service first (`docker compose stop web`) or the two will both try to use port 8000.
-
-Image tags are listed on the [Docker Hub repository page](https://hub.docker.com/r/stelni/calculator-app/tags): `latest` tracks `main`, and every push to `main` is also tagged with its commit SHA.
+The network is named `<folder-name>_app-network`; check it with `docker network ls`. `latest` tracks `main`, and every push to `main` is also tagged with its commit SHA ([tags](https://hub.docker.com/r/stelni/calculator-app/tags)).
 
 ### Without Docker (local uvicorn)
 
-Start only the database with Compose, then run the app from your virtual environment (see [Set up a virtual environment](#2-set-up-a-virtual-environment)):
+Start only the database, then run the app from your [virtual environment](#2-set-up-a-virtual-environment):
 
 ```bash
 docker compose up -d db
@@ -75,23 +72,16 @@ source venv/bin/activate
 uvicorn app.main:app --reload --port 8000
 ```
 
-The app connects to `postgresql://postgres:postgres@localhost:5432/fastapi_db` by default. Set `DATABASE_URL` to use another database.
+The app uses `postgresql://postgres:postgres@localhost:5432/fastapi_db` unless `DATABASE_URL` is set.
 
 ## Using the front-end
 
-The front-end is served by the same FastAPI app, so there is nothing separate to build or start. Once the app is running by any of the methods above:
+The front-end is served by the same app at http://localhost:8000.
 
 ### Register and log in
 
-1. Open **http://localhost:8000/register** and fill in username, email, first and last name, password and confirm password.
-   - Nothing is sent until the form is valid. The browser flags an empty field, a malformed email or a password under 8 characters on the field itself. The page's own checks show a red message above the form: username under 3 characters, a password without an uppercase letter, a lowercase letter or a number, and passwords that don't match.
-   - The password also needs a special character (`!@#$%^&*` and similar). The server enforces this and rejects the request (`422`) if it is missing.
-   - An email or username that is already registered makes the server return `400`, and its message is shown.
-   - On success a green "Registration successful!" message appears and you are taken to the login page.
-2. On **http://localhost:8000/login**, enter your username (or email) and password, then click **Sign in**.
-   - A wrong password makes the server return `401`, and the page shows "Invalid username or password".
-   - On success a green "Login successful!" message appears, the JWT is saved, and you are taken to `/dashboard`.
-3. To see the stored token, open the browser DevTools and go to **Application → Local Storage → http://localhost:8000**. Look for the `access_token` and `refresh_token` keys. **Logout** clears them.
+1. On **/register**, fill in the form. The page checks it before sending: a valid email, a username of at least 3 characters, a password of at least 8 characters with an uppercase letter, a lowercase letter and a number, and matching passwords. The server also requires a special character (`422` otherwise) and rejects a username or email that is already taken (`400`).
+2. On **/login**, sign in with your username or email. A wrong password shows "Invalid username or password" (`401`). On success the tokens are saved in local storage and you go to `/dashboard`. **Logout** clears them.
 
 ### Work with calculations (BREAD)
 
@@ -103,27 +93,58 @@ The front-end is served by the same FastAPI app, so there is nothing separate to
 | **Add** | `/dashboard` | Pick an operation, type numbers separated by commas (e.g. `10, 2.5, -3`), click **Calculate**. |
 | **Delete** | dashboard or view page | Click **Delete** and confirm. |
 
-The add and edit forms check the input before anything is sent (`static/js/script.js`):
+The forms check the input before sending (`static/js/script.js`): every value must be a number, at least two numbers, no empty value between commas, and no zero after the first number for division. The server checks the same rules again, and any error it returns (`400`/`422`) is shown on the page. Pages that need a login send you to `/login` without a valid token, and another user's calculation shows "Calculation Not Found".
 
-- every value must be a number (`5`, `-1.5`, `2e3`); text such as `abc` or `6abc` is rejected
-- at least two numbers, and no empty value between commas (`5,,6`)
-- the operation must be addition, subtraction, multiplication or division
-- division may not have a zero after the first number
+## New features
 
-The server checks the same rules again, and any error it returns (`400`/`422`) is shown on the page. Pages that need a login send you to `/login` if there is no token or the token is rejected. Opening another user's calculation, or an id that doesn't exist, shows "Calculation Not Found".
+None of these change the database schema, so there are no migrations to run.
+
+### 1. User profile and password change
+
+Click **Profile** in the header, or open **/profile**.
+
+- **Profile details:** change your username, email, first or last name and click **Save Profile**. Only changed fields are sent (`PATCH /users/me`). The page checks the values first, and a username or email that belongs to another account is rejected with "Username already taken" or "Email already registered" (`400`).
+- **Change password:** enter your current password and the new one twice (`POST /users/me/password`). The new password follows the registration rules, must match its confirmation and must differ from the current one. A wrong current password shows "Current password is incorrect" (`400`). The new password is stored as a bcrypt hash. On success you are logged out and sent to `/login`, where only the new password works.
+
+All passwords must be at least 8 characters, whether set through the API or the `User` model.
+
+A token issued before a password change stays valid until it expires (`ACCESS_TOKEN_EXPIRE_MINUTES`); the page discards its own. Revoking all tokens would need a token blacklist.
+
+### 2. Exponentiation and modulus
+
+Two new operations, available on the dashboard, the view and edit pages, and the API:
+
+| Type | Example | Rules |
+|---|---|---|
+| `exponentiation` | `2, 10` → `1024` | Exactly two numbers: base and exponent. Rejects zero to a negative power (`0, -1`), a negative base with a fractional exponent (`-8, 0.5`) and results too large to store (`10, 400`). |
+| `modulus` | `17, 5` → `2` | Two or more numbers, read left to right like division: `100, 7, 3` is `(100 % 7) % 3` = `2`. Rejects a zero after the first number. |
+
+- **Why exactly two inputs:** with more, exponentiation is ambiguous. `2 ^ 3 ^ 2` is 512 read right to left, but 64 read left to right.
+- **Negative numbers in modulus:** the result takes the divisor's sign, as in Python (`-7, 3` → `2`). The browser uses the same rule, so the edit preview matches the stored result.
+- **Hint:** the dashboard shows a hint under the numbers field for each operation.
+- **Error codes:** the browser checks the rules before sending. The server returns `422` for a bad `POST`/`PUT`, and `400` for a bad `PATCH`, for example when switching a calculation with three inputs to exponentiation.
+
+### 3. Usage stats
+
+The **Your Stats** card on `/dashboard` shows:
+
+- **Total calculations**
+- **Average operands:** the average number of inputs per calculation
+- **Most used operation:** if counts are equal, the one used most recently
+- **Calculations by operation:** one bar per operation, largest first; hover a row for its share
+
+It refreshes when you add or delete a calculation. If the stats can't be loaded, the card says so and the rest of the dashboard still works.
+
+The numbers come from `GET /calculations/stats`. The average and dates are `null` until you have a calculation.
+
+Nothing extra is stored: `app/stats.py` computes the report from your calculations on each request, so it always reflects the latest edits and deletes.
 
 ## Running tests locally
 
 ### 1. Prerequisites
 
 - Python 3.11
-- A running PostgreSQL with a `fastapi_test_db` database. The Compose database creates it on first start:
-
-  ```bash
-  docker compose up -d db
-  ```
-
-  If your database volume was created before `init-db.sh` existed, create the test database by hand:
+- PostgreSQL with a `fastapi_test_db` database. The Compose database creates it on first start (`docker compose up -d db`). For a volume created before `init-db.sh` existed, create it by hand:
 
   ```bash
   docker compose exec db psql -U postgres -c "CREATE DATABASE fastapi_test_db;"
@@ -135,57 +156,47 @@ The server checks the same rules again, and any error it returns (`400`/`422`) i
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-playwright install chromium     # browser for the Playwright UI tests
+playwright install chromium     # browser for the Playwright tests
 ```
 
-Run the tests from this virtual environment, not inside the Compose `web` container: the Docker image has the `playwright` package but no browser, so every Playwright test there fails with "Executable doesn't exist".
+Run the tests from this environment, not inside the Compose `web` container, which has no browser.
 
 ### 3. Point the tests at the test database
 
-The tests use `DATABASE_URL`, the same setting as the app. They create the tables at the start and **drop them at the end**, so never run them against `fastapi_db`, which is also the default when `DATABASE_URL` is unset. Set it to the test database first:
+The tests create the tables at the start and **drop them at the end**, so never run them against `fastapi_db` (the default when `DATABASE_URL` is unset):
 
 ```bash
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/fastapi_test_db
 ```
 
-The server the e2e tests start inherits this variable, so the API and the tests use the same database. CI sets `DATABASE_URL` to its own PostgreSQL service the same way.
-
 ### 4. Run the tests
 
 ```bash
-pytest                              # everything, with a coverage report
-pytest tests/unit                   # unit tests only
-pytest tests/integration            # model, schema and auth tests
-pytest tests/e2e                    # starts a real uvicorn server; API over HTTP + Playwright UI tests
-pytest tests/e2e/test_calculations_ui.py --no-cov    # just the calculation (BREAD) UI tests
-pytest tests/e2e/test_auth_ui.py --no-cov            # just the register/login UI tests
-pytest tests/e2e/test_calculations_ui.py --no-cov -k edit   # tests whose name contains "edit"
+pytest                                     # everything, with a coverage report
+pytest tests/unit                          # unit tests
+pytest tests/integration                   # models, schemas, routes via TestClient
+pytest tests/e2e                           # API over HTTP + Playwright UI tests
+pytest tests/e2e/test_stats_ui.py --no-cov # one file, without coverage
+pytest tests/e2e -k edit --no-cov          # tests whose name contains "edit"
 ```
 
-Every run needs the database, including `tests/unit`, because `tests/conftest.py` sets up the test tables before any test runs. The e2e tests start `uvicorn` as a subprocess on a free port, so you don't need to start the app yourself, but `uvicorn` must be on your `PATH` (it is, with the virtual environment active).
-
-Project-specific options: `--preserve-db` keeps the test tables after the run so you can inspect them in pgAdmin, and `--run-slow` also runs tests marked `@pytest.mark.slow`.
-
-Coverage is printed in the terminal, and an HTML report is written to `htmlcov/index.html`. Add `--no-cov` to skip it when running a few tests.
+Every run needs the database. The e2e tests start their own `uvicorn` server on a free port. Coverage goes to the terminal and `htmlcov/index.html`. Extra options: `--preserve-db` keeps the test tables after the run, and `--run-slow` includes tests marked `slow`.
 
 ### Test layout
 
 | Path | What it covers |
 |---|---|
-| `tests/unit` | Pure calculation operations |
-| `tests/integration` | Models, schemas, the database module and auth helpers, called directly (no server) |
-| `tests/e2e/test_fastapi_calculator.py` | The API over HTTP: register/login, every BREAD endpoint, and the error cases: no or invalid token (`401`), invalid input (`422`), division by zero on update (`400`), malformed ids (`400`), and missing or other users' calculations (`404`) |
-| `tests/e2e/test_calculations_ui.py` | Playwright, BREAD pages: add, browse, view, edit (including the live preview) and delete in the browser, plus invalid input, pages without a valid login, other users' calculations, and server errors shown on the page |
-| `tests/e2e/test_auth_ui.py` | Playwright, register and login pages: valid registration and login (JWT stored), short password, invalid email, mismatched passwords, duplicate email (`400`) and wrong password (`401`) |
+| `tests/unit` | Operations, calculation types, password and profile logic, and the stats summary, without a server |
+| `tests/integration` | Models and schemas against the database, and the routes called in-process with `TestClient` |
+| `tests/e2e/test_fastapi_calculator.py` | The API over HTTP: auth and every BREAD endpoint, including the error cases |
+| `tests/e2e/test_*_ui.py` | Playwright: register/login, calculation pages, profile, exponentiation, modulus and the stats card |
 
-### Running the Playwright tests
+### Playwright notes
 
-The Playwright tests run headless Chromium against the uvicorn server that the `fastapi_server` fixture starts. They fill in forms, click buttons and check both what the page shows and what the server stored or returned.
-
-On a fresh Linux machine, use `playwright install --with-deps chromium` to also install the system libraries Chromium needs. To use a specific Chromium binary instead of Playwright's bundled one, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome`. This helps if the bundled browser hangs, which can happen under WSL.
-
-The pages load Tailwind CSS from a CDN (`unpkg.com`), and a page only counts as loaded once that script arrives. The Playwright tests therefore need internet access, and a slow connection makes them slow or makes `page.goto` time out.
+- On a fresh Linux machine, use `playwright install --with-deps chromium` to also install Chromium's system libraries.
+- If the bundled browser hangs (possible under WSL), set `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome`.
+- The pages load Tailwind from a CDN, so the tests need internet access.
 
 ## CI/CD
 
-The GitHub Actions workflow (`.github/workflows/test.yml`) starts a PostgreSQL service, installs Chromium for Playwright, and runs the unit, integration and e2e (including Playwright UI) tests against it, then runs a Trivy image scan. On pushes to `main` it then builds and pushes `stelni/calculator-app:latest` and `stelni/calculator-app:<commit-sha>` to [Docker Hub](https://hub.docker.com/r/stelni/calculator-app).
+The GitHub Actions workflow (`.github/workflows/test.yml`) runs the unit, integration and e2e tests against a PostgreSQL service, then a Trivy image scan. On pushes to `main` it builds and pushes `stelni/calculator-app:latest` and `stelni/calculator-app:<commit-sha>` to [Docker Hub](https://hub.docker.com/r/stelni/calculator-app).
