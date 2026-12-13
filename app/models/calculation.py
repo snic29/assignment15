@@ -20,7 +20,6 @@ from typing import List
 from sqlalchemy import Column, String, DateTime, ForeignKey, JSON, Float
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship, declared_attr
-from sqlalchemy.ext.declarative import declared_attr
 from app.database import Base
 from app.operations import EXPONENTIATION_INPUTS_ERROR, modulo, power
 

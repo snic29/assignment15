@@ -17,21 +17,19 @@ The application follows a RESTful API design with proper separation of concerns:
 
 import logging
 from contextlib import asynccontextmanager  # Used for startup/shutdown events
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 from uuid import UUID  # For type validation of UUIDs in path parameters
 from typing import List, Optional
 
 # FastAPI imports
-from fastapi import Body, FastAPI, Depends, HTTPException, status, Request, Form
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
+from fastapi import FastAPI, Depends, HTTPException, status, Request
+from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles  # For serving static files (CSS, JS)
 from fastapi.templating import Jinja2Templates  # For HTML templates
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session  # SQLAlchemy database session
-
-import uvicorn  # ASGI server for running FastAPI apps
 
 # Application imports
 from app.auth.dependencies import get_current_active_user  # Authentication dependency
@@ -40,7 +38,6 @@ from app.models.user import User  # Database model for users
 from app.schemas.calculation import (  # API request/response schemas
     CalculationBase,
     CalculationRead,
-    CalculationResponse,
     CalculationStats,
     CalculationUpdate,
 )
@@ -239,7 +236,7 @@ def register(user_create: UserCreate, db: Session = Depends(get_db)):
     """
     Create a new user account.
     """
-    user_data = user_create.dict(exclude={"confirm_password"})
+    user_data = user_create.model_dump(exclude={"confirm_password"})
     try:
         user = User.register(db, user_data)
         db.commit()
@@ -263,14 +260,8 @@ def login_json(user_login: UserLogin, db: Session = Depends(get_db)):
     auth_result = _authenticate_or_401(db, user_login.username, user_login.password)
     user = auth_result["user"]
 
-    db.commit()  # commit the last_login update
-
-    # Ensure expires_at is timezone-aware
-    expires_at = auth_result.get("expires_at")
-    if expires_at and expires_at.tzinfo is None:
-        expires_at = expires_at.replace(tzinfo=timezone.utc)
-    else:
-        expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    # expires_at is when the access token expires (always timezone-aware UTC).
+    expires_at = auth_result["expires_at"]
 
     return TokenResponse(
         access_token=auth_result["access_token"],
@@ -498,7 +489,7 @@ def _update_calculation(
             Calculation.type: new_type,
             Calculation.inputs: new_inputs,
             Calculation.result: result,
-            Calculation.updated_at: datetime.utcnow(),
+            Calculation.updated_at: datetime.utcnow(),  # column is naive UTC
         },
         synchronize_session=False,
     )
@@ -558,6 +549,6 @@ def delete_calculation(
 # ------------------------------------------------------------------------------
 # Main Block to Run the Server
 # ------------------------------------------------------------------------------
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     import uvicorn
     uvicorn.run("app.main:app", host="127.0.0.1", port=8001, log_level="info")
