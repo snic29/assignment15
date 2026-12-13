@@ -1,7 +1,7 @@
 # app/config.py
 from functools import lru_cache
 from pydantic_settings import BaseSettings
-from typing import Optional, List
+from typing import List
 
 class Settings(BaseSettings):
     # Database settings (keeping your existing default)
@@ -17,9 +17,6 @@ class Settings(BaseSettings):
     # Security
     BCRYPT_ROUNDS: int = 12
     CORS_ORIGINS: List[str] = ["*"]
-    
-    # Redis (optional, for token blacklisting)
-    REDIS_URL: Optional[str] = "redis://localhost:6379/0"
     
     class Config:
         env_file = ".env"
