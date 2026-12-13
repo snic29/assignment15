@@ -15,6 +15,7 @@ The application follows a RESTful API design with proper separation of concerns:
 - Dependencies handle authentication and database sessions
 """
 
+import logging
 from contextlib import asynccontextmanager  # Used for startup/shutdown events
 from datetime import datetime, timezone, timedelta
 from uuid import UUID  # For type validation of UUIDs in path parameters
@@ -54,6 +55,9 @@ from app.schemas.user import (  # User schemas
     UserUpdate,
 )
 from app.database import Base, get_db, engine  # Database connection
+from app.core.config import DEFAULT_JWT_SECRET, DEFAULT_REFRESH_SECRET, settings
+
+logger = logging.getLogger("uvicorn.error")
 
 
 # ------------------------------------------------------------------------------
@@ -71,9 +75,14 @@ async def lifespan(app: FastAPI):
     Args:
         app: FastAPI application instance
     """
-    print("Creating tables...")
+    if settings.JWT_SECRET_KEY == DEFAULT_JWT_SECRET or settings.JWT_REFRESH_SECRET_KEY == DEFAULT_REFRESH_SECRET:
+        logger.warning(
+            "JWT_SECRET_KEY / JWT_REFRESH_SECRET_KEY are using their built-in defaults; "
+            "set them to long random values in production."
+        )
+    logger.info("Creating tables...")
     Base.metadata.create_all(bind=engine)
-    print("Tables created successfully!")
+    logger.info("Tables created successfully!")
     yield  # This is where application runs
     # Cleanup code would go here (after yield), but we don't need any
 
