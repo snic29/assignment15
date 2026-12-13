@@ -1,81 +1,71 @@
-from datetime import datetime
+# app/auth/dependencies.py
+"""
+Authentication dependencies for the API routes.
+
+get_current_user checks the bearer token *and* the database on every request:
+- the token must be a valid, unexpired access token;
+- its user must still exist;
+- its password fingerprint must match the user's current password, so tokens
+  issued before a password change are rejected.
+
+get_current_active_user additionally rejects deactivated accounts.
+"""
+import hmac
 from uuid import UUID
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from app.schemas.user import UserResponse
+from sqlalchemy.orm import Session
+
+from app.auth.jwt import decode_access_token, password_fingerprint
+from app.database import get_db
 from app.models.user import User
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/token")
+# tokenUrl is the form login used by the Swagger "Authorize" button.
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="users/token")
 
-def get_current_user(
-    token: str = Depends(oauth2_scheme)
-) -> UserResponse:
-    """
-    Dependency to get the current user from the JWT token without a database lookup.
-    This function supports two types of payloads:
-      - A full payload as a dict containing user info.
-      - A minimal payload, either as a dict with only a 'sub' key or directly as a UUID.
-    """
-    credentials_exception = HTTPException(
+
+def _credentials_exception(detail: str = "Could not validate credentials") -> HTTPException:
+    return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
+        detail=detail,
         headers={"WWW-Authenticate": "Bearer"},
     )
 
-    token_data = User.verify_token(token)
-    if token_data is None:
-        raise credentials_exception
+
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Return the User row the access token belongs to, or raise 401."""
+    payload = decode_access_token(token)
+    if payload is None:
+        raise _credentials_exception()
 
     try:
-        # If the token data is a dictionary:
-        if isinstance(token_data, dict):
-            # If the payload contains a full set of user fields, use them directly.
-            if "username" in token_data:
-                return UserResponse(**token_data)
-            # Otherwise, assume it is a minimal payload with only the 'sub' key.
-            elif "sub" in token_data:
-                return UserResponse(
-                    id=token_data["sub"],
-                    username="unknown",
-                    email="unknown@example.com",
-                    first_name="Unknown",
-                    last_name="User",
-                    is_active=True,
-                    is_verified=False,
-                    created_at=datetime.utcnow(),
-                    updated_at=datetime.utcnow(),
-                )
-            else:
-                raise credentials_exception
+        user_id = UUID(str(payload["sub"]))
+    except ValueError:
+        raise _credentials_exception()
 
-        # If the token data is directly a UUID (minimal payload):
-        elif isinstance(token_data, UUID):
-            return UserResponse(
-                id=token_data,
-                username="unknown",
-                email="unknown@example.com",
-                first_name="Unknown",
-                last_name="User",
-                is_active=True,
-                is_verified=False,
-                created_at=datetime.utcnow(),
-                updated_at=datetime.utcnow(),
-            )
-        else:
-            raise credentials_exception
+    user = db.query(User).filter(User.id == user_id).first()
+    if user is None:
+        raise _credentials_exception()
 
-    except Exception:
-        raise credentials_exception
+    # A missing or different fingerprint means the token predates the current password.
+    token_fingerprint = str(payload.get("pwd", ""))
+    if not hmac.compare_digest(token_fingerprint, password_fingerprint(user.password)):
+        raise _credentials_exception("Token is no longer valid, please log in again")
+
+    return user
+
 
 def get_current_active_user(
-    current_user: UserResponse = Depends(get_current_user)
-) -> UserResponse:
-    """
-    Dependency to ensure that the current user is active.
-    """
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Like get_current_user, but a deactivated account gets 403."""
     if not current_user.is_active:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail="Inactive user"
         )
     return current_user

@@ -292,26 +292,15 @@ def login_form(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = D
     }
 
 @app.get("/users/me", response_model=UserResponse, tags=["users"])
-def read_current_user(
-    current_user=Depends(get_current_active_user),
-    db: Session = Depends(get_db),
-):
+def read_current_user(current_user: User = Depends(get_current_active_user)):
     """Return the profile of the user who owns the bearer token (requires login)."""
-    return _load_current_user(db, current_user)
-
-
-def _load_current_user(db: Session, current_user) -> User:
-    """The token only carries the user id: load the real row, or 404 if it is gone."""
-    user = db.query(User).filter(User.id == current_user.id).first()
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    return user
+    return current_user
 
 
 @app.patch("/users/me", response_model=UserResponse, tags=["users"])
 def update_current_user(
     user_update: UserUpdate,
-    current_user=Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ):
     """
@@ -320,7 +309,7 @@ def update_current_user(
     Fields left out keep their current values. A username or email that belongs
     to another user is rejected with 400.
     """
-    user = _load_current_user(db, current_user)
+    user = current_user
     try:
         user.update_profile(db, **user_update.model_dump(exclude_none=True))
         db.commit()
@@ -341,7 +330,7 @@ def update_current_user(
 @app.post("/users/me/password", response_model=MessageResponse, tags=["users"])
 def change_current_user_password(
     password_update: PasswordUpdate,
-    current_user=Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db),
 ):
     """
@@ -349,9 +338,10 @@ def change_current_user_password(
 
     Requires the current password. The new password must meet the registration
     strength rules, match its confirmation and differ from the current one.
-    It is stored as a bcrypt hash.
+    It is stored as a bcrypt hash, and every token issued before the change
+    stops working (the tokens carry a fingerprint of the old password).
     """
-    user = _load_current_user(db, current_user)
+    user = current_user
     try:
         user.change_password(password_update.current_password, password_update.new_password)
         db.commit()
@@ -374,7 +364,7 @@ def change_current_user_password(
 )
 def create_calculation(
     calculation_data: CalculationBase,
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -405,7 +395,7 @@ def create_calculation(
 # Browse / List Calculations
 @app.get("/calculations", response_model=List[CalculationRead], tags=["calculations"])
 def list_calculations(
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     """List the current user's calculations, newest first."""
@@ -422,7 +412,7 @@ def list_calculations(
 # would otherwise be taken as a calculation id (and rejected as malformed).
 @app.get("/calculations/stats", response_model=CalculationStats, tags=["calculations"])
 def calculation_stats(
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -444,7 +434,7 @@ def calculation_stats(
 @app.get("/calculations/{calc_id}", response_model=CalculationRead, tags=["calculations"])
 def get_calculation(
     calc_id: str,
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     try:
@@ -512,7 +502,7 @@ def _update_calculation(
 def replace_calculation(
     calc_id: str,
     calculation_data: CalculationBase,
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     """Replace a calculation's type and inputs (both required) and recompute its result."""
@@ -524,7 +514,7 @@ def replace_calculation(
 def update_calculation(
     calc_id: str,
     calculation_update: CalculationUpdate,
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -538,7 +528,7 @@ def update_calculation(
 @app.delete("/calculations/{calc_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["calculations"])
 def delete_calculation(
     calc_id: str,
-    current_user = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_active_user),
     db: Session = Depends(get_db)
 ):
     try:

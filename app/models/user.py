@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import relationship
 from app.core.config import get_settings
 from app.database import Base
-from app.models.calculation import Calculation
+from app.models.calculation import Calculation  # noqa: F401  (registers the model for the relationship)
 
 settings = get_settings()
 
@@ -288,7 +288,7 @@ class User(Base):
         db.flush()
 
         # Generate tokens
-        access_token = cls.create_access_token({"sub": str(user.id)})
+        access_token = cls.create_access_token({"sub": str(user.id)}, user=user)
         refresh_token = cls.create_refresh_token({"sub": str(user.id)})
         expires_at = utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
 
@@ -301,19 +301,23 @@ class User(Base):
         }
 
     @classmethod
-    def create_access_token(cls, data: dict) -> str:
+    def create_access_token(cls, data: dict, user: "User" = None) -> str:
         """
         Create a JWT access token.
-        
+
         Args:
-            data: Token payload data
-            
+            data: Token payload data (needs "sub", the user id)
+            user: The user the token is for. When given, the token carries the
+                  fingerprint of their current password, which the API requires:
+                  changing the password then revokes the token.
+
         Returns:
             str: JWT access token
         """
-        from app.auth.jwt import create_token
+        from app.auth.jwt import create_token, password_fingerprint
         from app.schemas.token import TokenType
-        return create_token(data["sub"], TokenType.ACCESS)
+        extra = {"pwd": password_fingerprint(user.password)} if user is not None else None
+        return create_token(data["sub"], TokenType.ACCESS, extra_claims=extra)
 
     @classmethod
     def create_refresh_token(cls, data: dict) -> str:
@@ -333,24 +337,19 @@ class User(Base):
     @classmethod
     def verify_token(cls, token: str):
         """
-        Verify a JWT token and return the user identifier.
-        
+        Verify a JWT access token and return the user identifier.
+
         Args:
             token: JWT token to verify
-            
+
         Returns:
-            UUID: User ID if token is valid, None otherwise
+            UUID: User ID if the token is a valid access token, None otherwise
         """
-        from app.core.config import settings
-        from jose import jwt, JWTError
+        from app.auth.jwt import decode_access_token
+        payload = decode_access_token(token)
+        if payload is None:
+            return None
         try:
-            payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.ALGORITHM])
-            sub = payload.get("sub")
-            if sub is None:
-                return None
-            try:
-                return uuid.UUID(sub)
-            except (ValueError, TypeError):
-                return None
-        except JWTError:
+            return uuid.UUID(str(payload["sub"]))
+        except ValueError:
             return None
