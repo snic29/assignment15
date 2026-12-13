@@ -276,6 +276,49 @@ def test_change_password_short_current_password_returns_422(client):
     assert _stored_user(user["user_id"]).password == old_hash
 
 
+def test_change_password_revokes_existing_tokens(client):
+    """Tokens issued before a password change stop working; new ones work."""
+    user = _register_and_login(client)
+    # A second session (e.g. another device), logged in before the change.
+    other_session = client.post(
+        "/users/login", json={"username": user["username"], "password": PASSWORD}
+    ).json()
+
+    assert _change(client, user).status_code == 200
+
+    for stale in (user, other_session):
+        for method, path in (("GET", "/users/me"), ("GET", "/calculations")):
+            r = client.request(method, path, headers=_auth(stale))
+            assert r.status_code == 401, (path, r.text)
+            assert r.json()["detail"] == "Token is no longer valid, please log in again"
+
+    fresh = client.post(
+        "/users/login", json={"username": user["username"], "password": NEW_PASSWORD}
+    ).json()
+    assert client.get("/users/me", headers=_auth(fresh)).status_code == 200
+
+
+def test_token_of_deleted_user_returns_401(client):
+    user = _register_and_login(client)
+    with TestingSessionLocal() as session:
+        session.query(User).filter(User.id == user["user_id"]).delete()
+        session.commit()
+
+    r = client.post("/calculations", json={"type": "addition", "inputs": [1, 2]}, headers=_auth(user))
+    assert r.status_code == 401
+
+
+def test_token_of_deactivated_user_returns_403(client):
+    user = _register_and_login(client)
+    with TestingSessionLocal() as session:
+        session.query(User).filter(User.id == user["user_id"]).update({User.is_active: False})
+        session.commit()
+
+    r = client.get("/users/me", headers=_auth(user))
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Inactive user"
+
+
 def test_change_password_requires_token(client):
     r = client.post("/users/me/password", json={
         "current_password": PASSWORD, "new_password": NEW_PASSWORD,

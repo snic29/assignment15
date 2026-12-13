@@ -290,6 +290,26 @@ def test_profile_with_invalid_token_redirects_to_login(page: Page, base_url: str
     assert page.evaluate("() => localStorage.getItem('access_token')") is None
 
 
+def test_password_change_signs_out_other_sessions(page: Page, base_url: str):
+    """A token from before the password change (another device) stops working."""
+    user = _register(base_url, "revoke")
+    _sign_in(page, base_url, user)  # this browser's session predates the change
+
+    # The password is changed from somewhere else (here: directly through the API).
+    other = _api_login(base_url, user["username"], PASSWORD).json()
+    r = requests.post(
+        f"{base_url}/users/me/password",
+        json={"current_password": PASSWORD, "new_password": NEW_PASSWORD,
+              "confirm_new_password": NEW_PASSWORD},
+        headers={"Authorization": f"Bearer {other['access_token']}"},
+    )
+    assert r.status_code == 200, r.text
+
+    # The next page this browser opens gets 401 and is sent back to the login page.
+    page.goto(f"{base_url}/dashboard")
+    page.wait_for_url(f"{base_url}/login", timeout=5000)
+
+
 def test_profile_link_hidden_when_logged_out(page: Page, base_url: str):
     page.goto(f"{base_url}/login")
     expect(page.locator("#layoutProfileLink")).to_be_hidden()
