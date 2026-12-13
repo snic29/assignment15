@@ -108,7 +108,7 @@ Click **Profile** in the header, or open **/profile**.
 
 All passwords must be at least 8 characters, whether set through the API or the `User` model.
 
-A token issued before a password change stays valid until it expires (`ACCESS_TOKEN_EXPIRE_MINUTES`); the page discards its own. Revoking all tokens would need a token blacklist.
+Changing the password also **signs out every other session**: each access token carries a fingerprint of the password it was issued for, so tokens from before the change get `401` ("Token is no longer valid, please log in again"), and the pages send that browser back to `/login`.
 
 ### 2. Exponentiation and modulus
 
@@ -138,6 +138,24 @@ It refreshes when you add or delete a calculation. If the stats can't be loaded,
 The numbers come from `GET /calculations/stats`. The average and dates are `null` until you have a calculation.
 
 Nothing extra is stored: `app/stats.py` computes the report from your calculations on each request, so it always reflects the latest edits and deletes.
+
+## Security
+
+| Measure | Where |
+|---|---|
+| Passwords hashed with bcrypt (12 rounds); plain text is never stored or returned | `app/auth/jwt.py`, `User.register` / `User.change_password` |
+| Password strength rules (length, upper, lower, digit, special character) checked by Pydantic on register and password change, and again in the browser | `app/schemas/user.py`, `templates/register.html`, `templates/profile.html` |
+| JWT access (30 min) and refresh (7 days) tokens, signed with **separate** secrets, so a refresh token is never accepted as an access token | `app/auth/jwt.py` |
+| Every request re-checks the database: the token's user must still exist (`401` otherwise) and be active (`403` otherwise) | `app/auth/dependencies.py` |
+| A password change revokes older tokens: tokens carry an HMAC fingerprint of the password hash, compared in constant time | `password_fingerprint` in `app/auth/jwt.py` |
+| Calculations are always filtered by the owner's id: another user's calculation is `404`, never shown or changed | `app/main.py` |
+| Profile updates only touch `username`, `email`, `first_name`, `last_name` (an allow-list); `password` or `is_active` in the body are ignored | `User.update_profile` |
+| Input validation on every route (Pydantic) and in the forms (JavaScript); invalid data is `422` | `app/schemas/` |
+| Login errors do not reveal whether the username or the password was wrong | `POST /users/login` |
+| The container runs as a non-root user, and CI fails on HIGH/CRITICAL vulnerabilities in the image (Trivy) | `Dockerfile`, `.github/workflows/test.yml` |
+| The app logs a warning at startup if the JWT secrets are still the development defaults | `app/main.py` |
+
+Set `JWT_SECRET_KEY` and `JWT_REFRESH_SECRET_KEY` to long random values in any real deployment, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 ## Running tests locally
 
@@ -200,3 +218,20 @@ Every run needs the database. The e2e tests start their own `uvicorn` server on 
 ## CI/CD
 
 The GitHub Actions workflow (`.github/workflows/test.yml`) runs the unit, integration and e2e tests against a PostgreSQL service, then a Trivy image scan. On pushes to `main` it builds and pushes `stelni/calculator-app:latest` and `stelni/calculator-app:<commit-sha>` to [Docker Hub](https://hub.docker.com/r/stelni/calculator-app).
+
+## Reflection
+
+**What I built.** I took the application from assignment 14 (JWT login and calculation BREAD) and added three features: a profile page with a password change, two new operations (exponentiation and modulus), and a usage report with a stats card on the dashboard. Each one has unit, integration and Playwright tests, and they all run in GitHub Actions before the image is pushed to Docker Hub.
+
+**What went well.** Keeping the logic in small pure pieces paid off. `summarize_calculations` in `app/stats.py` takes a list of rows and returns a dict, so most of the stats behavior (empty lists, ties for "most used", averages) is tested in unit tests without a database or server. The integration and E2E tests then only have to show that the route and the card use it correctly. The same goes for the operation functions in `app/operations`.
+
+**Challenges and what I learned.**
+
+- *Validation has to agree on both sides.* The browser checks the inputs before sending, but the server must check them again, and the two must give the same answer. Modulus with negative numbers was the clearest case: JavaScript's `%` keeps the sign of the dividend and Python's keeps the sign of the divisor, so the edit page's live preview showed a different result from the one saved. I made the JavaScript follow Python's rule.
+- *Changing a calculation's type.* `type` is SQLAlchemy's polymorphic discriminator, so changing it on a loaded `Addition` object leaves an object of the wrong class in the session. The update route recomputes the result with the right subclass first and then writes the row with a direct `UPDATE`.
+- *Route order matters.* `GET /calculations/stats` has to be declared before `GET /calculations/{id}`, or "stats" is read as a (malformed) id.
+- *Security is more than hashing.* At first a token was trusted on its own: a deleted or deactivated user's token kept working, and so did a token issued before a password change. The auth dependency now loads the user on every request, and tokens carry a fingerprint of the password, so a password change signs out every other session. I did this without a token blacklist or a schema change.
+- *E2E test hangs.* The test server's output went to a pipe that nobody read while the tests ran. On long runs the access log filled the pipe's buffer and the server blocked. Sending the log to a file fixed it. The Playwright tests also wait for a specific response or value on the page instead of sleeping.
+- *Decisions about scope.* Exponentiation takes exactly two inputs, because `2 ^ 3 ^ 2` means different things read left to right or right to left. The stats are computed on each request instead of stored, so they can never be out of date after an edit or delete. None of the features needed a schema change, so no Alembic migration was needed.
+
+**What I would do next.** Use the refresh token for a silent re-login, add Alembic for future schema changes, paginate the history for users with many calculations, and add email verification (the `is_verified` column is already there).
